@@ -113,8 +113,37 @@ jobs:
           (cd "${DEB_DIR}" && zip -ry "/out/libplacebo-custom_${PL_VER}-1_ubuntu26.10_${ARCH}.zip" opt)
 
       # ---------------------------------------------------------
-      # 2. FFMPEG + RK3588 V4L2-REQUEST PATCHES
+      # 2. FFMPEG + RK3588 V4L2-REQUEST PATCHES (LibreELEC, прямое скачивание)
       # ---------------------------------------------------------
+      - name: Download V4L2-Request patches from LibreELEC (direct raw)
+        shell: bash
+        run: |
+          cd /src/patches
+          # Базовый URL для raw-файлов LibreELEC master
+          LE_RAW="https://raw.githubusercontent.com/LibreELEC/LibreELEC.tv/master/packages/multimedia/ffmpeg/patches"
+          
+          # Скачиваем ключевые патчи v4l2-request.
+          # Имена могут меняться; используем каскадный fallback: если 0001 не скачался,
+          # пробуем альтернативное имя (ffmpeg-001-v4l2-request.patch).
+          echo "=== Downloading v4l2-request patch ==="
+          curl -L -f -o v4l2-request.patch \
+            "${LE_RAW}/v4l2-request/0001-v4l2-request.patch" || \
+          curl -L -f -o v4l2-request.patch \
+            "${LE_RAW}/v4l2-request/ffmpeg-001-v4l2-request.patch" || \
+          { echo "ERROR: could not download v4l2-request patch"; exit 1; }
+          
+          echo "=== Downloading v4l2-drmprime patch ==="
+          curl -L -f -o v4l2-drmprime.patch \
+            "${LE_RAW}/v4l2-drmprime/0001-v4l2-drmprime.patch" || \
+          curl -L -f -o v4l2-drmprime.patch \
+            "${LE_RAW}/v4l2-drmprime/ffmpeg-001-v4l2-drmprime.patch" || \
+          { echo "WARNING: v4l2-drmprime patch not found, continuing without it"; }
+          
+          echo "=== Downloaded patches ==="
+          ls -la /src/patches/
+          # Проверяем, что хотя бы v4l2-request скачался и не пустой
+          test -s v4l2-request.patch || (echo "ERROR: v4l2-request.patch is empty" && exit 1)
+
       - name: Build and package FFmpeg (RK3588 v4l2-request)
         shell: bash
         run: |
@@ -126,7 +155,7 @@ jobs:
           git config user.name "Builder"
 
           shopt -s nullglob
-          PATCH_FILES=(/src/patches/v4l2-request/*.patch /src/patches/v4l2-drmprime/*.patch /src/patches/*.patch)
+          PATCH_FILES=(/src/patches/*.patch)
           if [ ${#PATCH_FILES[@]} -eq 0 ]; then
             echo "ERROR: no patches found in /src/patches" && exit 1
           fi
@@ -140,6 +169,7 @@ jobs:
             fi
           done
 
+          # Обход race condition в FFmpeg 8.0 при сборке fftools/resources
           mkdir -p fftools/resources
           python3 - << 'PYEOF'
           import re
@@ -199,8 +229,7 @@ jobs:
           make -j$(nproc)
           make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
 
-          # dpkg требует, чтобы версия начиналась с цифры.
-          # git describe возвращает n8.0 / n8.0-<hash>, убираем ведущие буквы.
+          # Нормализация версии для dpkg
           FF_VER=$(git describe --tags --always 2>/dev/null \
                    | sed -E 's/^[A-Za-z]+//; s/-/+/g' \
                    || echo "0.0")
@@ -247,9 +276,6 @@ jobs:
           git clone --depth 1 --branch "$MPV_TAG" https://github.com/mpv-player/mpv.git
           cd mpv
 
-          # mpv использует FFmpeg через pkg-config. FFmpeg установлен только
-          # в DESTDIR /pkg/ffmpeg, поэтому указываем pkg-config и линковщику
-          # пути оттуда, а также из /opt/mpv-stack (libplacebo).
           export PKG_CONFIG_PATH="/pkg/ffmpeg/opt/mpv-stack/lib/pkgconfig:$PREFIX/lib/pkgconfig"
           export LD_LIBRARY_PATH="/pkg/ffmpeg/opt/mpv-stack/lib:$PREFIX/lib"
 
