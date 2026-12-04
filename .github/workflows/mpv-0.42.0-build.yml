@@ -1,0 +1,294 @@
+name: mpv-0.42.0-build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-mpv-rk3588-arm64.yml'
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-26.04-arm
+    container:
+      image: ubuntu:26.10
+      options: --user root
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      PREFIX: /opt/mpv-stack
+      MPV_TAG: v0.42.0
+      LIBPLACEBO_VER: 7.387.0
+      ARCH: arm64
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git patch pkg-config build-essential \
+            meson ninja-build cmake nasm yasm python3 python3-pip \
+            python3-jinja2 python3-markupsafe python3-mako \
+            libvulkan-dev vulkan-validationlayers glslang-tools \
+            libshaderc-dev liblcms2-dev libdovi-dev \
+            libudev-dev libv4l-dev linux-libc-dev \
+            libass-dev libfreetype-dev libfontconfig-dev libfribidi-dev libharfbuzz-dev \
+            libdav1d-dev libx264-dev libx265-dev libvpx-dev libopus-dev libvorbis-dev libmp3lame-dev \
+            libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libx11-dev libxext-dev libxrandr-dev libxpresent-dev libxss-dev libxv-dev \
+            libgl-dev libegl-dev libgles-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
+            libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
+            zlib1g-dev libssl-dev dpkg-dev zip
+
+      - name: Prepare directories
+        run: |
+          mkdir -p /src /src/patches /out /pkg "$PREFIX"
+
+      # ---------------------------------------------------------
+      # 1. LIBPLACEBO 7.387.0 (фиксированная версия под mpv 0.42.0)
+      # ---------------------------------------------------------
+      - name: Build and package libplacebo ${LIBPLACEBO_VER}
+        run: |
+          cd /src
+          curl -L -o libplacebo-${LIBPLACEBO_VER}.tar.gz \
+            "https://github.com/haasn/libplacebo/archive/v${LIBPLACEBO_VER}/libplacebo-${LIBPLACEBO_VER}.tar.gz"
+          tar -xzf libplacebo-${LIBPLACEBO_VER}.tar.gz
+          cd libplacebo-${LIBPLACEBO_VER}
+
+          meson setup build \
+            --prefix="$PREFIX" \
+            --libdir=lib \
+            --buildtype=release \
+            -Dvulkan=enabled \
+            -Dshaderc=enabled \
+            -Dglslang=disabled \
+            -Dlcms=enabled \
+            -Dd3d11=disabled \
+            -Ddemos=false \
+            -Dtests=false
+
+          ninja -C build -j$(nproc)
+          DESTDIR="/pkg/libplacebo" ninja -C build install
+          ninja -C build install
+
+          PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
+          DEB_DIR="/pkg/libplacebo-custom_${PL_VER}_${ARCH}"
+          mkdir -p "${DEB_DIR}/DEBIAN"
+          cp -a "/pkg/libplacebo/." "${DEB_DIR}/"
+          rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig"
+
+          # Определяем системные зависимости
+          mkdir -p "${DEB_DIR}/debian"
+          touch "${DEB_DIR}/debian/control"
+          cd "${DEB_DIR}"
+          DEPENDS=$(dpkg-shlibdeps -O opt/mpv-stack/lib/*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          cd /src
+          rm -rf "${DEB_DIR}/debian"
+
+          cat > "${DEB_DIR}/DEBIAN/control" << EOF
+          Package: libplacebo-custom
+          Version: ${PL_VER}-1
+          Section: libs
+          Priority: optional
+          Architecture: ${ARCH}
+          Maintainer: GitHub Actions Builder <builder@localhost>
+          Depends: ${DEPENDS}
+          Conflicts: libplacebo360
+          Replaces: libplacebo360
+          Provides: libplacebo360
+          Description: GPU-accelerated image/video processing primitives (${PL_VER}) for Ubuntu 26.10 arm64
+          EOF
+
+          dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/libplacebo-custom_${PL_VER}-1_ubuntu26.10_${ARCH}.deb"
+          (cd "${DEB_DIR}" && zip -ry "/out/libplacebo-custom_${PL_VER}-1_ubuntu26.10_${ARCH}.zip" opt)
+
+      # ---------------------------------------------------------
+      # 2. FFMPEG + RK3588 V4L2-REQUEST PATCHES
+      # ---------------------------------------------------------
+      - name: Download V4L2-Request & DRM-PRIME patches (LibreELEC / Kwiboo)
+        run: |
+          cd /src
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/LibreELEC/LibreELEC.tv.git le-patches
+          cd le-patches
+          git sparse-checkout set packages/multimedia/ffmpeg/patches
+          cp -r packages/multimedia/ffmpeg/patches/* /src/patches/
+          ls -la /src/patches/
+
+      - name: Build and package FFmpeg (RK3588 v4l2-request)
+        run: |
+          cd /src
+          # Патчи LibreELEC обычно рассчитаны на конкретную ветку FFmpeg.
+          # При необходимости замените n8.0 на актуальный тег (n7.1, n8.0, master).
+          git clone --depth 1 --branch n8.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+          cd ffmpeg
+
+          git config user.email "builder@localhost"
+          git config user.name "Builder"
+
+          for p in /src/patches/v4l2-request/*.patch /src/patches/v4l2-drmprime/*.patch; do
+            if [ -f "$p" ]; then
+              echo "=== Applying patch: $p ==="
+              if git apply --check "$p" 2>/dev/null; then
+                git apply --whitespace=nowarn "$p"
+              else
+                echo "Fallback to patch(1) for $p"
+                patch -p1 < "$p" || echo "Warning: Failed to apply $p, continuing..."
+              fi
+            fi
+          done
+
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$PREFIX/lib"
+
+          ./configure \
+            --prefix="$PREFIX" \
+            --libdir="$PREFIX/lib" \
+            --extra-ldflags="-Wl,-rpath,$PREFIX/lib" \
+            --enable-gpl \
+            --enable-version3 \
+            --enable-nonfree \
+            --enable-shared \
+            --disable-static \
+            --disable-doc \
+            --enable-libplacebo \
+            --enable-vulkan \
+            --enable-libshaderc \
+            --enable-lcms2 \
+            --enable-libdrm \
+            --enable-libudev \
+            --enable-v4l2-m2m \
+            --enable-v4l2-request \
+            --enable-libdav1d \
+            --enable-libass \
+            --enable-libfreetype \
+            --enable-libfontconfig \
+            --enable-libfribidi \
+            --enable-libharfbuzz \
+            --enable-libx264 \
+            --enable-libx265 \
+            --enable-libvpx \
+            --enable-libopus \
+            --enable-libvorbis \
+            --enable-libmp3lame \
+            --enable-libzimg
+
+          grep -q "CONFIG_V4L2_REQUEST 1" config.h || (echo "ERROR: v4l2_request was not enabled!" && exit 1)
+          grep -E "CONFIG_(H264|HEVC|VP9|AV1)_V4L2REQUEST_HWACCEL 1" config.h || echo "WARNING: Some hwaccels may be missing"
+
+          make -j$(nproc)
+          make DESTDIR="/pkg/ffmpeg" install
+          make install
+
+          FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
+          PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
+          DEB_DIR="/pkg/ffmpeg-custom_${FF_VER}_${ARCH}"
+          mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin"
+          cp -a "/pkg/ffmpeg/." "${DEB_DIR}/"
+          rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig" "${DEB_DIR}${PREFIX}/share/ffmpeg/examples"
+
+          ln -sf "$PREFIX/bin/ffmpeg" "${DEB_DIR}/usr/local/bin/ffmpeg"
+          ln -sf "$PREFIX/bin/ffprobe" "${DEB_DIR}/usr/local/bin/ffprobe"
+
+          mkdir -p "${DEB_DIR}/debian"
+          touch "${DEB_DIR}/debian/control"
+          cd "${DEB_DIR}"
+          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O opt/mpv-stack/bin/* opt/mpv-stack/lib/*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          cd /src
+          rm -rf "${DEB_DIR}/debian"
+
+          cat > "${DEB_DIR}/DEBIAN/control" << EOF
+          Package: ffmpeg-custom
+          Version: ${FF_VER}-1
+          Section: video
+          Priority: optional
+          Architecture: ${ARCH}
+          Maintainer: GitHub Actions Builder <builder@localhost>
+          Depends: libplacebo-custom (>= ${PL_VER}-1), ${SYS_DEPENDS}
+          Conflicts: ffmpeg
+          Replaces: ffmpeg
+          Provides: ffmpeg
+          Description: FFmpeg with RK3588 V4L2-Request hwaccel and libplacebo for Ubuntu 26.10 arm64
+          EOF
+
+          dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.deb"
+          (cd "${DEB_DIR}" && zip -ry "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.zip" opt usr)
+
+      # ---------------------------------------------------------
+      # 3. MPV 0.42.0
+      # ---------------------------------------------------------
+      - name: Build and package mpv ${MPV_TAG}
+        run: |
+          cd /src
+          git clone --depth 1 --branch "$MPV_TAG" https://github.com/mpv-player/mpv.git
+          cd mpv
+          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$PREFIX/lib"
+
+          meson setup build \
+            --prefix="$PREFIX" \
+            --libdir=lib \
+            --buildtype=release \
+            -Dc_link_args="-Wl,-rpath,$PREFIX/lib" \
+            -Dlibmpv=true \
+            -Dvulkan=enabled \
+            -Dwayland=enabled \
+            -Dx11=enabled \
+            -Ddrm=enabled \
+            -Degl=enabled \
+            -Dpipewire=enabled \
+            -Dpulse=enabled \
+            -Dalsa=enabled \
+            -Dlua=luajit \
+            -Dlibbluray=enabled \
+            -Ddvdnav=enabled \
+            -Duchardet=enabled \
+            -Dzimg=enabled \
+            -Drubberband=enabled \
+            -Dlibarchive=enabled
+
+          ninja -C build -j$(nproc)
+          DESTDIR="/pkg/mpv" ninja -C build install
+          ninja -C build install
+
+          MPV_VER="${MPV_TAG#v}"
+          PL_VER=$(pkg-config --modversion libplacebo)
+          DEB_DIR="/pkg/mpv-custom_${MPV_VER}_${ARCH}"
+          mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin"
+          cp -a "/pkg/mpv/." "${DEB_DIR}/"
+          rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig"
+
+          ln -sf "$PREFIX/bin/mpv" "${DEB_DIR}/usr/local/bin/mpv"
+          mkdir -p "${DEB_DIR}/usr/local/lib"
+          ln -sf "$PREFIX/lib/libmpv.so.2" "${DEB_DIR}/usr/local/lib/libmpv.so" 2>/dev/null || true
+
+          mkdir -p "${DEB_DIR}/debian"
+          touch "${DEB_DIR}/debian/control"
+          cd "${DEB_DIR}"
+          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O opt/mpv-stack/bin/mpv opt/mpv-stack/lib/libmpv.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          cd /src
+          rm -rf "${DEB_DIR}/debian"
+
+          cat > "${DEB_DIR}/DEBIAN/control" << EOF
+
+          Package: mpv-custom
+          Version: ${MPV_VER}-1
+          Section: video
+          Priority: optional
+          Architecture: ${ARCH}
+          Maintainer: GitHub Actions Builder <builder@localhost>
+          Depends: libplacebo-custom (>= ${PL_VER}-1), ffmpeg-custom, ${SYS_DEPENDS}
+          Conflicts: mpv
+          Replaces: mpv
+          Provides: mpv
+          Description: mpv ${MPV_VER} media player with RK3588 V4L2-Request & libplacebo for Ubuntu 26.10 arm64
+          EOF
+
+          dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/mpv-custom_${MPV_VER}-1_ubuntu26.10_${ARCH}.deb"
+          (cd "${DEB_DIR}" && zip -ry "/out/mpv-custom_${MPV_VER}-1_ubuntu26.10_${ARCH}.zip" opt usr)
+
+      - name: Upload all artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rk3588-split-packages-ubuntu-26.10-arm64
+          path: /out/*
