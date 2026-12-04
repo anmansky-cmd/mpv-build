@@ -23,6 +23,7 @@ jobs:
 
     steps:
       - name: Install build dependencies
+        shell: bash
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
@@ -30,8 +31,8 @@ jobs:
             meson ninja-build cmake nasm yasm python3 python3-pip python3-venv \
             python3-jinja2 python3-markupsafe python3-mako \
             libvulkan-dev vulkan-validationlayers glslang-tools \
-            libshaderc-dev liblcms2-dev libdovi-dev \
-            libudev-dev libv4l-dev linux-libc-dev libdovi3 \
+            libshaderc-dev liblcms2-dev \
+            libudev-dev libv4l-dev linux-libc-dev \
             libass-dev libfreetype-dev libfontconfig-dev libfribidi-dev libharfbuzz-dev \
             libdav1d-dev libx264-dev libx265-dev libvpx-dev libopus-dev libvorbis-dev libmp3lame-dev \
             libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev \
@@ -41,22 +42,20 @@ jobs:
             liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
             zlib1g-dev libssl-dev dpkg-dev zip
-            echo "=== Searching for libdovi packages ==="
-          apt-cache search libdovi || true
-          echo "=== Checking libdovi-dev availability ==="
-          apt-cache policy libdovi-dev || true
 
           # glad2 нужен libplacebo при сборке из tarball (нет git-субмодуля 3rdparty/glad)
           pip3 install --break-system-packages "glad2>=2.0"
 
       - name: Prepare directories
+        shell: bash
         run: |
           mkdir -p /src /src/patches /out /pkg "$PREFIX"
 
       # ---------------------------------------------------------
-      # 1. LIBPLACEBO 7.387.0 (фиксированная версия под mpv 0.42.0)
+      # 1. LIBPLACEBO 7.387.0
       # ---------------------------------------------------------
       - name: Build and package libplacebo ${LIBPLACEBO_VER}
+        shell: bash
         run: |
           cd /src
           curl -L -o libplacebo-${LIBPLACEBO_VER}.tar.gz \
@@ -64,8 +63,7 @@ jobs:
           tar -xzf libplacebo-${LIBPLACEBO_VER}.tar.gz
           cd libplacebo-${LIBPLACEBO_VER}
 
-          # Подстраховка: если pip-модуль glad по какой-то причине не подхватился,
-          # кладём glad в 3rdparty/glad (meson ищет и там).
+          # Подстраховка: если pip-модуль glad не подхватился, кладём glad в 3rdparty/glad
           if ! python3 -c "import glad" 2>/dev/null; then
             echo "glad module not importable, fetching to 3rdparty/glad"
             curl -L -o /tmp/glad.tar.gz "https://github.com/Dav1dde/glad/archive/refs/tags/v${GLAD_VER}.tar.gz"
@@ -74,15 +72,18 @@ jobs:
             mv "/tmp/glad-${GLAD_VER}" 3rdparty/glad
           fi
 
+          # libdovi отключён: в Ubuntu 26.10 пакет libdovi-dev содержит усечённый
+          # заголовок rpu_parser.h, из-за чего компиляция utils/dolbyvision.c падает.
+          # На аппаратное декодирование V4L2-Request RK3588 это не влияет.
           meson setup build \
             --prefix="$PREFIX" \
             --libdir=lib \
             --buildtype=release \
             -Dvulkan=enabled \
             -Dshaderc=enabled \
-            -Dlibdovi=disabled \
             -Dglslang=disabled \
             -Dlcms=enabled \
+            -Dlibdovi=disabled \
             -Dd3d11=disabled \
             -Ddemos=false \
             -Dtests=false
@@ -126,6 +127,7 @@ jobs:
       # 2. FFMPEG + RK3588 V4L2-REQUEST PATCHES
       # ---------------------------------------------------------
       - name: Download V4L2-Request & DRM-PRIME patches (LibreELEC / Kwiboo)
+        shell: bash
         run: |
           cd /src
           git clone --depth 1 --filter=blob:none --sparse https://github.com/LibreELEC/LibreELEC.tv.git le-patches
@@ -135,6 +137,7 @@ jobs:
           ls -la /src/patches/
 
       - name: Build and package FFmpeg (RK3588 v4l2-request)
+        shell: bash
         run: |
           cd /src
           # Тег FFmpeg должен соответствовать версии, под которую рассчитаны патчи LibreELEC.
@@ -240,6 +243,7 @@ jobs:
       # 3. MPV 0.42.0
       # ---------------------------------------------------------
       - name: Build and package mpv ${MPV_TAG}
+        shell: bash
         run: |
           cd /src
           git clone --depth 1 --branch "$MPV_TAG" https://github.com/mpv-player/mpv.git
