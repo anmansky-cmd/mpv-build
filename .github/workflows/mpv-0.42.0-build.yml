@@ -31,7 +31,7 @@ jobs:
             python3-jinja2 python3-markupsafe python3-mako \
             libvulkan-dev vulkan-validationlayers glslang-tools \
             libshaderc-dev liblcms2-dev libdovi-dev \
-            libudev-dev libv4l-dev linux-libc-dev \
+            libudev-dev libv4l-dev linux-libc-dev libdovi3 \
             libass-dev libfreetype-dev libfontconfig-dev libfribidi-dev libharfbuzz-dev \
             libdav1d-dev libx264-dev libx265-dev libvpx-dev libopus-dev libvorbis-dev libmp3lame-dev \
             libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev \
