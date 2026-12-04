@@ -41,7 +41,7 @@ jobs:
             libasound2-dev libpulse-dev libpipewire-0.3-dev \
             liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
-            libgnutls28-dev,libogg-dev,libvorbis-dev,libtheora-dev,libfdk-aac-dev,libopus-dev \
+            libgnutls28-dev libogg-dev libvorbis-dev libtheora-dev libfdk-aac-dev libopus-dev \
             zlib1g-dev libssl-dev dpkg-dev zip
 
           pip3 install --break-system-packages "glad2>=2.0"
