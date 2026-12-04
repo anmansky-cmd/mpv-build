@@ -18,6 +18,7 @@ jobs:
       PREFIX: /opt/mpv-stack
       MPV_TAG: v0.42.0
       LIBPLACEBO_VER: 7.387.0
+      GLAD_VER: 2.0.8
       ARCH: arm64
 
     steps:
@@ -26,7 +27,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git patch pkg-config build-essential \
-            meson ninja-build cmake nasm yasm python3 python3-pip \
+            meson ninja-build cmake nasm yasm python3 python3-pip python3-venv \
             python3-jinja2 python3-markupsafe python3-mako \
             libvulkan-dev vulkan-validationlayers glslang-tools \
             libshaderc-dev liblcms2-dev libdovi-dev \
@@ -40,6 +41,9 @@ jobs:
             liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
             zlib1g-dev libssl-dev dpkg-dev zip
+
+          # glad2 нужен libplacebo при сборке из tarball (нет git-субмодуля 3rdparty/glad)
+          pip3 install --break-system-packages "glad2>=2.0"
 
       - name: Prepare directories
         run: |
@@ -55,6 +59,16 @@ jobs:
             "https://github.com/haasn/libplacebo/archive/v${LIBPLACEBO_VER}/libplacebo-${LIBPLACEBO_VER}.tar.gz"
           tar -xzf libplacebo-${LIBPLACEBO_VER}.tar.gz
           cd libplacebo-${LIBPLACEBO_VER}
+
+          # Подстраховка: если pip-модуль glad по какой-то причине не подхватился,
+          # кладём glad в 3rdparty/glad (meson ищет и там).
+          if ! python3 -c "import glad" 2>/dev/null; then
+            echo "glad module not importable, fetching to 3rdparty/glad"
+            curl -L -o /tmp/glad.tar.gz "https://github.com/Dav1dde/glad/archive/refs/tags/v${GLAD_VER}.tar.gz"
+            tar -xzf /tmp/glad.tar.gz -C /tmp
+            rm -rf 3rdparty/glad
+            mv "/tmp/glad-${GLAD_VER}" 3rdparty/glad
+          fi
 
           meson setup build \
             --prefix="$PREFIX" \
@@ -78,13 +92,13 @@ jobs:
           cp -a "/pkg/libplacebo/." "${DEB_DIR}/"
           rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig"
 
-          # Определяем системные зависимости
           mkdir -p "${DEB_DIR}/debian"
           touch "${DEB_DIR}/debian/control"
           cd "${DEB_DIR}"
-          DEPENDS=$(dpkg-shlibdeps -O opt/mpv-stack/lib/*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          DEPENDS=$(dpkg-shlibdeps -O -e"opt/mpv-stack/lib/"*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
           cd /src
           rm -rf "${DEB_DIR}/debian"
+          DEPENDS=${DEPENDS:-libc6}
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: libplacebo-custom
@@ -118,23 +132,26 @@ jobs:
       - name: Build and package FFmpeg (RK3588 v4l2-request)
         run: |
           cd /src
-          # Патчи LibreELEC обычно рассчитаны на конкретную ветку FFmpeg.
-          # При необходимости замените n8.0 на актуальный тег (n7.1, n8.0, master).
+          # Тег FFmpeg должен соответствовать версии, под которую рассчитаны патчи LibreELEC.
+          # Если сборка упадёт на применении патчей/configure — замените n8.0 на n7.1 или master.
           git clone --depth 1 --branch n8.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
           cd ffmpeg
 
           git config user.email "builder@localhost"
           git config user.name "Builder"
 
-          for p in /src/patches/v4l2-request/*.patch /src/patches/v4l2-drmprime/*.patch; do
-            if [ -f "$p" ]; then
-              echo "=== Applying patch: $p ==="
-              if git apply --check "$p" 2>/dev/null; then
-                git apply --whitespace=nowarn "$p"
-              else
-                echo "Fallback to patch(1) for $p"
-                patch -p1 < "$p" || echo "Warning: Failed to apply $p, continuing..."
-              fi
+          shopt -s nullglob
+          PATCH_FILES=(/src/patches/v4l2-request/*.patch /src/patches/v4l2-drmprime/*.patch /src/patches/*.patch)
+          if [ ${#PATCH_FILES[@]} -eq 0 ]; then
+            echo "ERROR: no patches found in /src/patches" && exit 1
+          fi
+          for p in "${PATCH_FILES[@]}"; do
+            echo "=== Applying patch: $p ==="
+            if git apply --check "$p" 2>/dev/null; then
+              git apply --whitespace=nowarn "$p"
+            else
+              echo "Fallback to patch(1) for $p"
+              patch -p1 < "$p" || echo "Warning: Failed to apply $p, continuing..."
             fi
           done
 
@@ -153,7 +170,6 @@ jobs:
             --disable-doc \
             --enable-libplacebo \
             --enable-vulkan \
-            --enable-libshaderc \
             --enable-lcms2 \
             --enable-libdrm \
             --enable-libudev \
@@ -193,9 +209,10 @@ jobs:
           mkdir -p "${DEB_DIR}/debian"
           touch "${DEB_DIR}/debian/control"
           cd "${DEB_DIR}"
-          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O opt/mpv-stack/bin/* opt/mpv-stack/lib/*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O -e"opt/mpv-stack/bin/"* -e"opt/mpv-stack/lib/"*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
           cd /src
           rm -rf "${DEB_DIR}/debian"
+          SYS_DEPENDS=${SYS_DEPENDS:-libc6}
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: ffmpeg-custom
@@ -254,23 +271,22 @@ jobs:
           MPV_VER="${MPV_TAG#v}"
           PL_VER=$(pkg-config --modversion libplacebo)
           DEB_DIR="/pkg/mpv-custom_${MPV_VER}_${ARCH}"
-          mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin"
+          mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin" "${DEB_DIR}/usr/local/lib"
           cp -a "/pkg/mpv/." "${DEB_DIR}/"
           rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig"
 
           ln -sf "$PREFIX/bin/mpv" "${DEB_DIR}/usr/local/bin/mpv"
-          mkdir -p "${DEB_DIR}/usr/local/lib"
           ln -sf "$PREFIX/lib/libmpv.so.2" "${DEB_DIR}/usr/local/lib/libmpv.so" 2>/dev/null || true
 
           mkdir -p "${DEB_DIR}/debian"
           touch "${DEB_DIR}/debian/control"
           cd "${DEB_DIR}"
-          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O opt/mpv-stack/bin/mpv opt/mpv-stack/lib/libmpv.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O -e"opt/mpv-stack/bin/mpv" -e"opt/mpv-stack/lib/"libmpv.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
           cd /src
           rm -rf "${DEB_DIR}/debian"
+          SYS_DEPENDS=${SYS_DEPENDS:-libc6}
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
-
           Package: mpv-custom
           Version: ${MPV_VER}-1
           Section: video
