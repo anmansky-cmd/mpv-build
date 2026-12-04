@@ -274,6 +274,7 @@ jobs:
 
           dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.deb"
           (cd "${DEB_DIR}" && zip -ry "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.zip" opt usr)
+          grep -E "CONFIG_(H264|HEVC|VP9|AV1)_V4L2REQUEST_HWACCEL 1" config.h || echo "WARNING: Some hwaccels may be missing"
 
       # ---------------------------------------------------------
       # 3. MPV 0.42.0
