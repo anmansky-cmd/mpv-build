@@ -227,8 +227,11 @@ jobs:
           grep -E "CONFIG_(H264|HEVC|VP9|AV1)_V4L2REQUEST_HWACCEL 1" config.h || echo "WARNING: Some hwaccels may be missing"
 
           make -j$(nproc)
+          # make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
+          # Устанавливаем FFmpeg в реальный префикс, чтобы заголовки были доступны для mpv
+          make install || echo "WARNING: make install returned non-zero, continuing"
+          # Дополнительно копируем в DESTDIR для упаковки в .deb
           make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
-
           # Нормализация версии для dpkg
           FF_VER=$(git describe --tags --always 2>/dev/null \
                    | sed -E 's/^[A-Za-z]+//; s/-/+/g' \
