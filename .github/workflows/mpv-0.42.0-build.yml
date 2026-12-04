@@ -35,7 +35,7 @@ jobs:
             libudev-dev libv4l-dev linux-libc-dev \
             libass-dev libfreetype-dev libfontconfig-dev libfribidi-dev libharfbuzz-dev \
             libdav1d-dev libx264-dev libx265-dev libvpx-dev libopus-dev libvorbis-dev libmp3lame-dev \
-            libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev libdisplay-info-dev \
             libx11-dev libxext-dev libxrandr-dev libxpresent-dev libxss-dev libxv-dev \
             libgl-dev libegl-dev libgles-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev \
