@@ -199,7 +199,7 @@ jobs:
 
           make -j$(nproc)
           make DESTDIR="/pkg/ffmpeg" install
-          make install
+          # make install
 
           FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
           PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
