@@ -236,6 +236,8 @@ jobs:
           dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.deb"
           (cd "${DEB_DIR}" && zip -ry "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.zip" opt usr)
 
+          export PKG_CONFIG_PATH="/pkg/ffmpeg/opt/mpv-stack/lib/pkgconfig:$PKG_CONFIG_PATH"
+
       # ---------------------------------------------------------
       # 3. MPV 0.42.0
       # ---------------------------------------------------------
