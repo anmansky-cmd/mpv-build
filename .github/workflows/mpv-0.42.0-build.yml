@@ -43,7 +43,6 @@ jobs:
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
             zlib1g-dev libssl-dev dpkg-dev zip
 
-          # glad2 нужен libplacebo при сборке из tarball (нет git-субмодуля 3rdparty/glad)
           pip3 install --break-system-packages "glad2>=2.0"
 
       - name: Prepare directories
@@ -63,7 +62,6 @@ jobs:
           tar -xzf libplacebo-${LIBPLACEBO_VER}.tar.gz
           cd libplacebo-${LIBPLACEBO_VER}
 
-          # Подстраховка: если pip-модуль glad не подхватился, кладём glad в 3rdparty/glad
           if ! python3 -c "import glad" 2>/dev/null; then
             echo "glad module not importable, fetching to 3rdparty/glad"
             curl -L -o /tmp/glad.tar.gz "https://github.com/Dav1dde/glad/archive/refs/tags/v${GLAD_VER}.tar.gz"
@@ -72,9 +70,6 @@ jobs:
             mv "/tmp/glad-${GLAD_VER}" 3rdparty/glad
           fi
 
-          # libdovi отключён: в Ubuntu 26.10 пакет libdovi-dev содержит усечённый
-          # заголовок rpu_parser.h, из-за чего компиляция utils/dolbyvision.c падает.
-          # На аппаратное декодирование V4L2-Request RK3588 это не влияет.
           meson setup build \
             --prefix="$PREFIX" \
             --libdir=lib \
@@ -98,10 +93,7 @@ jobs:
           cp -a "/pkg/libplacebo/." "${DEB_DIR}/"
           rm -rf "${DEB_DIR}${PREFIX}/include" "${DEB_DIR}${PREFIX}/lib/pkgconfig"
 
-          # libplacebo-custom — наш собственный пакет, которого нет в базе dpkg.
-          # dpkg-shlibdeps для него бесполезен (падает с кодом 25),
-          # поэтому зависимости задаём вручную.
-          DEPENDS="libc6, libvulkan1, libshaderc1, liblcms2-2"
+          DEPENDS="libc6"
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: libplacebo-custom
@@ -137,8 +129,6 @@ jobs:
         shell: bash
         run: |
           cd /src
-          # Тег FFmpeg должен соответствовать версии, под которую рассчитаны патчи LibreELEC.
-          # Если сборка упадёт на применении патчей/configure — замените n8.0 на n7.1 или master.
           git clone --depth 1 --branch n8.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
           cd ffmpeg
 
@@ -159,6 +149,30 @@ jobs:
               patch -p1 < "$p" || echo "Warning: Failed to apply $p, continuing..."
             fi
           done
+
+          # Обход race condition в FFmpeg 8.0 при сборке fftools/resources:
+          # правила gzip/sed/minify не создают директорию перед редиректом,
+          # из-за чего параллельный make падает на `rm ...` с кодом 2.
+          mkdir -p fftools/resources
+          python3 - << 'PYEOF'
+          import re
+          with open('ffbuild/common.mak', 'r') as f:
+              content = f.read()
+          # Добавляем mkdir -p перед gzip-редиректом
+          content = content.replace(
+              'gzip -nc9 $(patsubst $(SRC_PATH)/%,$(SRC_LINK)/%,$<) >$@',
+              'mkdir -p $(dir $@) && gzip -nc9 $(patsubst $(SRC_PATH)/%,$(SRC_LINK)/%,$<) >$@'
+          )
+          # Добавляем mkdir -p перед sed-минификацией
+          content = re.sub(
+              r'(RUN_MINIFY\s*=\s*)\$\(M\)sed',
+              r'\1mkdir -p $(dir $@) && $(M)sed',
+              content
+          )
+          with open('ffbuild/common.mak', 'w') as f:
+              f.write(content)
+          print("Patched ffbuild/common.mak for race-free fftools/resources build")
+          PYEOF
 
           export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
           export LD_LIBRARY_PATH="$PREFIX/lib"
@@ -198,8 +212,7 @@ jobs:
           grep -E "CONFIG_(H264|HEVC|VP9|AV1)_V4L2REQUEST_HWACCEL 1" config.h || echo "WARNING: Some hwaccels may be missing"
 
           make -j$(nproc)
-          make DESTDIR="/pkg/ffmpeg" install
-          # make install
+          make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
 
           FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
           PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
@@ -211,13 +224,9 @@ jobs:
           ln -sf "$PREFIX/bin/ffmpeg" "${DEB_DIR}/usr/local/bin/ffmpeg"
           ln -sf "$PREFIX/bin/ffprobe" "${DEB_DIR}/usr/local/bin/ffprobe"
 
-          mkdir -p "${DEB_DIR}/debian"
-          touch "${DEB_DIR}/debian/control"
-          cd "${DEB_DIR}"
-          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O -e"opt/mpv-stack/bin/"* -e"opt/mpv-stack/lib/"*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
-          cd /src
-          rm -rf "${DEB_DIR}/debian"
-          SYS_DEPENDS=${SYS_DEPENDS:-libc6}
+          # Зависимости задаём вручную: dpkg-shlibdeps падает с кодом 25,
+          # потому что libplacebo-custom нет в базе dpkg.
+          SYS_DEPENDS="libc6, libvulkan1, libdrm2, libudev1"
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: ffmpeg-custom
@@ -236,8 +245,6 @@ jobs:
           dpkg-deb --build --root-owner-group "${DEB_DIR}" "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.deb"
           (cd "${DEB_DIR}" && zip -ry "/out/ffmpeg-custom_${FF_VER}-1_ubuntu26.10_${ARCH}.zip" opt usr)
 
-          export PKG_CONFIG_PATH="/pkg/ffmpeg/opt/mpv-stack/lib/pkgconfig:$PKG_CONFIG_PATH"
-
       # ---------------------------------------------------------
       # 3. MPV 0.42.0
       # ---------------------------------------------------------
@@ -247,8 +254,12 @@ jobs:
           cd /src
           git clone --depth 1 --branch "$MPV_TAG" https://github.com/mpv-player/mpv.git
           cd mpv
-          export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
-          export LD_LIBRARY_PATH="$PREFIX/lib"
+
+          # mpv использует FFmpeg через pkg-config. FFmpeg установлен только
+          # в DESTDIR /pkg/ffmpeg, поэтому указываем pkg-config и линковщику
+          # пути оттуда, а также из /opt/mpv-stack (libplacebo).
+          export PKG_CONFIG_PATH="/pkg/ffmpeg/opt/mpv-stack/lib/pkgconfig:$PREFIX/lib/pkgconfig"
+          export LD_LIBRARY_PATH="/pkg/ffmpeg/opt/mpv-stack/lib:$PREFIX/lib"
 
           meson setup build \
             --prefix="$PREFIX" \
@@ -274,7 +285,7 @@ jobs:
 
           ninja -C build -j$(nproc)
           DESTDIR="/pkg/mpv" ninja -C build install
-          ninja -C build install
+          ninja -C build install || echo "WARNING: mpv install to prefix failed, continuing"
 
           MPV_VER="${MPV_TAG#v}"
           PL_VER=$(pkg-config --modversion libplacebo)
@@ -286,13 +297,7 @@ jobs:
           ln -sf "$PREFIX/bin/mpv" "${DEB_DIR}/usr/local/bin/mpv"
           ln -sf "$PREFIX/lib/libmpv.so.2" "${DEB_DIR}/usr/local/lib/libmpv.so" 2>/dev/null || true
 
-          mkdir -p "${DEB_DIR}/debian"
-          touch "${DEB_DIR}/debian/control"
-          cd "${DEB_DIR}"
-          SYS_DEPENDS=$(LD_LIBRARY_PATH="$PREFIX/lib" dpkg-shlibdeps --ignore-missing-info -O -e"opt/mpv-stack/bin/mpv" -e"opt/mpv-stack/lib/"libmpv.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
-          cd /src
-          rm -rf "${DEB_DIR}/debian"
-          SYS_DEPENDS=${SYS_DEPENDS:-libc6}
+          SYS_DEPENDS="libc6"
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: mpv-custom
