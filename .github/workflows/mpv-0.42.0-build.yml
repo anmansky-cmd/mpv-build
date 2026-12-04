@@ -214,7 +214,18 @@ jobs:
           make -j$(nproc)
           make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
 
-          FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
+          #FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
+          # git describe возвращает n8.0 или n8.0-<hash>; dpkg требует,
+          # чтобы версия начиналась с цифры, поэтому убираем ведущую 'n'
+          # и любые буквенные префиксы, оставляя цифры и точку.
+          FF_VER=$(git describe --tags --always 2>/dev/null \
+                   | sed -E 's/^[A-Za-z]+//; s/-/+/g' \
+                   || echo "0.0")
+          # Если после очистки версия всё ещё не начинается с цифры — fallback
+          case "$FF_VER" in
+            [0-9]*) : ;;
+            *) FF_VER="0.0+${FF_VER}" ;;
+          esac
           PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
           DEB_DIR="/pkg/ffmpeg-custom_${FF_VER}_${ARCH}"
           mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin"
