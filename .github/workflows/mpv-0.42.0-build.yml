@@ -101,7 +101,8 @@ jobs:
           mkdir -p "${DEB_DIR}/debian"
           touch "${DEB_DIR}/debian/control"
           cd "${DEB_DIR}"
-          DEPENDS=$(dpkg-shlibdeps -O -e"opt/mpv-stack/lib/"*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
+          # Используем -l для указания локальной директории с библиотеками
+          DEPENDS=$(dpkg-shlibdeps --ignore-missing-info -O -l"opt/mpv-stack/lib" -e"opt/mpv-stack/lib/"*.so* 2>/dev/null | sed 's/^shlibs:Depends=//')
           cd /src
           rm -rf "${DEB_DIR}/debian"
           DEPENDS=${DEPENDS:-libc6}
