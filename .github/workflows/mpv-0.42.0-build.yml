@@ -41,6 +41,10 @@ jobs:
             liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
             zlib1g-dev libssl-dev dpkg-dev zip
+            echo "=== Searching for libdovi packages ==="
+          apt-cache search libdovi || true
+          echo "=== Checking libdovi-dev availability ==="
+          apt-cache policy libdovi-dev || true
 
           # glad2 нужен libplacebo при сборке из tarball (нет git-субмодуля 3rdparty/glad)
           pip3 install --break-system-packages "glad2>=2.0"
