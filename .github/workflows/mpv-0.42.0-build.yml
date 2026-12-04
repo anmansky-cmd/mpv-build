@@ -115,16 +115,6 @@ jobs:
       # ---------------------------------------------------------
       # 2. FFMPEG + RK3588 V4L2-REQUEST PATCHES
       # ---------------------------------------------------------
-      - name: Download V4L2-Request & DRM-PRIME patches (LibreELEC / Kwiboo)
-        shell: bash
-        run: |
-          cd /src
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/LibreELEC/LibreELEC.tv.git le-patches
-          cd le-patches
-          git sparse-checkout set packages/multimedia/ffmpeg/patches
-          cp -r packages/multimedia/ffmpeg/patches/* /src/patches/
-          ls -la /src/patches/
-
       - name: Build and package FFmpeg (RK3588 v4l2-request)
         shell: bash
         run: |
@@ -150,20 +140,15 @@ jobs:
             fi
           done
 
-          # Обход race condition в FFmpeg 8.0 при сборке fftools/resources:
-          # правила gzip/sed/minify не создают директорию перед редиректом,
-          # из-за чего параллельный make падает на `rm ...` с кодом 2.
           mkdir -p fftools/resources
           python3 - << 'PYEOF'
           import re
           with open('ffbuild/common.mak', 'r') as f:
               content = f.read()
-          # Добавляем mkdir -p перед gzip-редиректом
           content = content.replace(
               'gzip -nc9 $(patsubst $(SRC_PATH)/%,$(SRC_LINK)/%,$<) >$@',
               'mkdir -p $(dir $@) && gzip -nc9 $(patsubst $(SRC_PATH)/%,$(SRC_LINK)/%,$<) >$@'
           )
-          # Добавляем mkdir -p перед sed-минификацией
           content = re.sub(
               r'(RUN_MINIFY\s*=\s*)\$\(M\)sed',
               r'\1mkdir -p $(dir $@) && $(M)sed',
@@ -214,18 +199,16 @@ jobs:
           make -j$(nproc)
           make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
 
-          #FF_VER=$(git describe --tags --always 2>/dev/null | sed 's/^N-//; s/-/+/g' || echo "git")
-          # git describe возвращает n8.0 или n8.0-<hash>; dpkg требует,
-          # чтобы версия начиналась с цифры, поэтому убираем ведущую 'n'
-          # и любые буквенные префиксы, оставляя цифры и точку.
+          # dpkg требует, чтобы версия начиналась с цифры.
+          # git describe возвращает n8.0 / n8.0-<hash>, убираем ведущие буквы.
           FF_VER=$(git describe --tags --always 2>/dev/null \
                    | sed -E 's/^[A-Za-z]+//; s/-/+/g' \
                    || echo "0.0")
-          # Если после очистки версия всё ещё не начинается с цифры — fallback
           case "$FF_VER" in
             [0-9]*) : ;;
             *) FF_VER="0.0+${FF_VER}" ;;
           esac
+
           PL_VER=$(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --modversion libplacebo)
           DEB_DIR="/pkg/ffmpeg-custom_${FF_VER}_${ARCH}"
           mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/local/bin"
@@ -235,8 +218,6 @@ jobs:
           ln -sf "$PREFIX/bin/ffmpeg" "${DEB_DIR}/usr/local/bin/ffmpeg"
           ln -sf "$PREFIX/bin/ffprobe" "${DEB_DIR}/usr/local/bin/ffprobe"
 
-          # Зависимости задаём вручную: dpkg-shlibdeps падает с кодом 25,
-          # потому что libplacebo-custom нет в базе dpkg.
           SYS_DEPENDS="libc6, libvulkan1, libdrm2, libudev1"
 
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
