@@ -80,6 +80,7 @@ jobs:
             --buildtype=release \
             -Dvulkan=enabled \
             -Dshaderc=enabled \
+            -Dlibdovi=disabled \
             -Dglslang=disabled \
             -Dlcms=enabled \
             -Dd3d11=disabled \
