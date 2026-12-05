@@ -300,6 +300,7 @@ jobs:
             -Dx11=enabled \
             -Ddrm=enabled \
             -Degl=enabled \
+            -Degl-drm=enabled \
             -Dpipewire=enabled \
             -Dpulse=enabled \
             -Dalsa=enabled \
