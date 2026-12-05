@@ -149,7 +149,7 @@ jobs:
         shell: bash
         run: |
           cd /src
-          git clone --depth 1 --branch n8.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+          git clone --depth 1 --branch n9.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
           cd ffmpeg
 
           git config user.email "builder@localhost"
