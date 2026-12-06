@@ -78,7 +78,6 @@ jobs:
             -Dvulkan=enabled \
             -Dvk-proc-addr=enabled \
             -Dopengl=enabled \
-            -Degl=enabled \
             -Dshaderc=enabled \
             -Dglslang=disabled \
             -Dlcms=enabled \
