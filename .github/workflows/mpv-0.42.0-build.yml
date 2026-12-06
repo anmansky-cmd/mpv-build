@@ -306,7 +306,6 @@ jobs:
             -Dgpl=true \
             -Dlibmpv=true \
             -Dvulkan=enabled \
-            -Dlibplacebo=enabled \
             -Dwayland=enabled \
             -Ddmabuf-wayland=enabled \
             -Dx11=enabled \
