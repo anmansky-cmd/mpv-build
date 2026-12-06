@@ -77,7 +77,6 @@ jobs:
             --buildtype=release \
             -Dvulkan=enabled \
             -Dvk-proc-addr=enabled \
-            -Ddrm=enabled \
             -Dopengl=enabled \
             -Degl=enabled \
             -Dshaderc=enabled \
