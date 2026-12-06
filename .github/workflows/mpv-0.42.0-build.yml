@@ -326,11 +326,9 @@ jobs:
             -Drubberband=enabled \
             -Dlibarchive=enabled
 
-          if ! grep -qE 'dmabuf-interop-pl\s*:\s*YES' build/meson-logs/meson-log.txt; then
-            echo "=== dmabuf-interop-pl check details ==="
-            grep -C 15 -i "dmabuf-interop-pl" build/meson-logs/meson-log.txt || true
-            exit 1
-          fi
+          grep -qE 'List of enabled features:.*dmabuf-interop-gl.*dmabuf-wayland.*libplacebo.*vulkan' build/meson-logs/meson-log.txt || \
+            (echo "ERROR: Required DMA-BUF / libplacebo features missing!" && exit 1)
+
 
           ninja -C build -j$(nproc)
           DESTDIR="/pkg/mpv" ninja -C build install
