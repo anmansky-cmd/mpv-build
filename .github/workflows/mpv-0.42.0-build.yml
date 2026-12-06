@@ -149,7 +149,7 @@ jobs:
         shell: bash
         run: |
           cd /src
-          git clone --depth 1 --branch n9.0 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+          git clone --depth 1 --branch n9.0.3 https://git.ffmpeg.org/ffmpeg.git ffmpeg
           cd ffmpeg
 
           git config user.email "builder@localhost"
@@ -196,6 +196,9 @@ jobs:
           ./configure \
             --prefix="$PREFIX" \
             --libdir="$PREFIX/lib" \
+            --arch="aarch64" \
+            --cpu=cortex-a76.cortex-a55 \
+            --target-os="linux" \
             --extra-ldflags="-Wl,-rpath,$PREFIX/lib" \
             --enable-gpl \
             --enable-version3 \
@@ -203,6 +206,10 @@ jobs:
             --enable-shared \
             --disable-static \
             --disable-doc \
+            --enable-hwaccels \
+            --disable-vaapi \
+            --disable-vdpau \
+            --enable-neon \
             --enable-libplacebo \
             --enable-vulkan \
             --enable-lcms2 \
