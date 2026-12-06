@@ -88,6 +88,10 @@ jobs:
             -Ddemos=false \
             -Dtests=false
 
+          # Проверка, что drm_fourcc.h успешно обнаружен Meson
+          grep -qE 'Has header ".*drm_fourcc\.h" : YES' build/meson-logs/meson-log.txt || \
+            (echo "ERROR: drm_fourcc.h was NOT detected by libplacebo!" && exit 1)
+
           ninja -C build -j$(nproc)
           DESTDIR="/pkg/libplacebo" ninja -C build install
           ninja -C build install
