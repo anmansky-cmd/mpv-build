@@ -198,8 +198,6 @@ jobs:
           ./configure \
             --prefix="$PREFIX" \
             --libdir="$PREFIX/lib" \
-            -Dc_args="-I/usr/include/libdrm" \
-            -Dc_link_args="-Wl,-rpath,$PREFIX/lib" \
             --arch="aarch64" \
             --cpu=cortex-a76.cortex-a55 \
             --target-os="linux" \
@@ -242,12 +240,6 @@ jobs:
 
           grep -q "CONFIG_V4L2_REQUEST 1" config.h || (echo "ERROR: v4l2_request was not enabled!" && exit 1)
           grep -E "CONFIG_(H264|HEVC|VP9|AV1)_V4L2REQUEST_HWACCEL 1" config.h || echo "WARNING: Some hwaccels may be missing"
-
-          if ! grep -qE 'dmabuf-interop-pl\s*:\s*YES' build/meson-logs/meson-log.txt; then
-            echo "=== dmabuf-interop-pl check details ==="
-            grep -C 15 -i "dmabuf-interop-pl" build/meson-logs/meson-log.txt || true
-            exit 1
-          fi
 
           make -j$(nproc)
           # make DESTDIR="/pkg/ffmpeg" install || echo "WARNING: DESTDIR install returned non-zero, continuing"
@@ -310,6 +302,7 @@ jobs:
             --prefix="$PREFIX" \
             --libdir=lib \
             --buildtype=release \
+            -Dc_args="-I/usr/include/libdrm" \
             -Dc_link_args="-Wl,-rpath,$PREFIX/lib" \
             -Dgpl=true \
             -Dlibmpv=true \
@@ -332,6 +325,12 @@ jobs:
             -Dzimg=enabled \
             -Drubberband=enabled \
             -Dlibarchive=enabled
+
+          if ! grep -qE 'dmabuf-interop-pl\s*:\s*YES' build/meson-logs/meson-log.txt; then
+            echo "=== dmabuf-interop-pl check details ==="
+            grep -C 15 -i "dmabuf-interop-pl" build/meson-logs/meson-log.txt || true
+            exit 1
+          fi
 
           ninja -C build -j$(nproc)
           DESTDIR="/pkg/mpv" ninja -C build install
