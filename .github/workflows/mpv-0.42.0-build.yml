@@ -75,6 +75,8 @@ jobs:
             --prefix="$PREFIX" \
             --libdir=lib \
             --buildtype=release \
+            -Dc_args="-I/usr/include/libdrm" \
+            -Dcpp_args="-I/usr/include/libdrm" \
             -Dvulkan=enabled \
             -Dvk-proc-addr=enabled \
             -Dopengl=enabled \
