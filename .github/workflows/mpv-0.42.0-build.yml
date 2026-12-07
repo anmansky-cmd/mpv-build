@@ -37,7 +37,7 @@ jobs:
             libdav1d-dev libx264-dev libx265-dev libvpx-dev libopus-dev libvorbis-dev libmp3lame-dev \
             libdrm-dev libgbm-dev libwayland-dev wayland-protocols libxkbcommon-dev libdisplay-info-dev \
             libx11-dev libxext-dev libxrandr-dev libxpresent-dev libxss-dev libxv-dev \
-            libgl-dev libegl-dev libgles-dev \
+            libgl-dev libegl-dev libgles-dev libdecor-0-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev \
             liblua5.2-dev libluajit-5.1-dev libuchardet-dev libzimg-dev \
             libcurl4-openssl-dev libarchive-dev librubberband-dev libbluray-dev libdvdnav-dev libdvdread-dev \
@@ -81,6 +81,8 @@ jobs:
             -Dshaderc=enabled \
             -Dglslang=disabled \
             -Dlcms=enabled \
+            -Ddovi=enabled \
+            -Dlibdovi=auto \
             -Dlibdovi=disabled \
             -Dd3d11=disabled \
             -Ddemos=false \
@@ -199,7 +201,7 @@ jobs:
             --prefix="$PREFIX" \
             --libdir="$PREFIX/lib" \
             --arch="aarch64" \
-            --cpu=cortex-a76.cortex-a55 \
+            --cpu=cortex-a76 \
             --target-os="linux" \
             --extra-ldflags="-Wl,-rpath,$PREFIX/lib" \
             --enable-gpl \
@@ -212,6 +214,7 @@ jobs:
             --disable-vaapi \
             --disable-vdpau \
             --enable-neon \
+            --enable-vfp \
             --enable-libplacebo \
             --enable-vulkan \
             --enable-lcms2 \
@@ -228,6 +231,7 @@ jobs:
             --enable-libx264 \
             --enable-libx265 \
             --enable-libvpx \
+            --enable-libxml2 \
             --enable-libopus \
             --enable-libvorbis \
             --enable-libmp3lame \
@@ -309,7 +313,7 @@ jobs:
             -Dvulkan=enabled \
             -Dwayland=enabled \
             -Ddmabuf-wayland=enabled \
-            -Dx11=enabled \
+            -Dx11=disabled \
             -Ddrm=enabled \
             -Dgbm=enabled \
             -Degl=enabled \
@@ -324,6 +328,7 @@ jobs:
             -Duchardet=enabled \
             -Dzimg=enabled \
             -Drubberband=enabled \
+            -Dgl=enabled \
             -Dlibarchive=enabled
 
           grep -qE 'List of enabled features:.*dmabuf-interop-gl.*dmabuf-wayland.*libplacebo.*vulkan' build/meson-logs/meson-log.txt || \
